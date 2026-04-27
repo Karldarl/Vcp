@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VCP Analyzer Pro V2.0</title>
+    <style>
+        :root {
+            --bg: #000000;
+            --card-bg: #0a0a0a;
+            --border: #222222;
+            --text-main: #ffffff;
+            --text-dim: #888888;
+            --neon-green: #00ff9d;
+            --neon-blue: #00d4ff;
+            --neon-purple: #bc13fe;
+            --neon-yellow: #f5c518;
+            --neon-red: #ff4444;
+            --grid: rgba(255, 255, 255, 0.05);
+        }
+
+        body {
+            background: var(--bg);
+            color: var(--text-main);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            margin: 0;
+            padding: 0;
+            font-size: 14px;
+        }
+
+        /* Navigation */
+        .nav {
+            display: flex;
+            background: #050505;
+            border-bottom: 1px solid var(--border);
+            position: sticky;
+            top: 0;
+            z-index: 1000;
+        }
+
+        .nav-btn {
+            flex: 1;
+            padding: 15px;
+            border: none;
+            background: none;
+            color: var(--text-dim);
+            cursor: pointer;
+            font-weight: bold;
+            font-size: 12px;
+            letter-spacing: 1px;
+        }
+
+        .nav-btn.active {
+            color: var(--neon-green);
+            border-bottom: 2px solid var(--neon-green);
+            background: rgba(0, 255, 157, 0.05);
+        }
+
+        .container { padding: 15px; max-width: 1200px; margin: 0 auto; }
+
+        /* Tabelle */
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        th { text-align: left; color: var(--text-dim); font-size: 10px; padding: 10px; border-bottom: 1px solid var(--border); text-transform: uppercase; }
+        td { padding: 14px 10px; border-bottom: 1px solid #111; }
+        tr:active td { background: #111; }
+
+        .ticker { font-weight: bold; font-size: 16px; color: var(--neon-blue); }
+        .score-val { font-weight: bold; font-size: 16px; }
+
+        /* Detail-Sektion & Charts */
+        .detail-pane {
+            background: #050505;
+            padding: 15px;
+            border: 1px solid var(--border);
+            margin: 10px 0;
+            border-radius: 8px;
+            animation: fadeIn 0.3s ease-in;
+        }
+
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+        .chart-box {
+            width: 100%;
+            height: 200px;
+            background: #020202;
+            border: 1px solid #1a1a1a;
+            position: relative;
+            margin-top: 10px;
+        }
+
+        .legend {
+            display: flex;
+            gap: 15px;
+            font-size: 10px;
+            color: var(--text-dim);
+            margin-bottom: 5px;
+        }
+
+        .legend-item { display: flex; align-items: center; gap: 4px; }
+        .dot { width: 8px; height: 8px; border-radius: 50%; }
+
+        /* Upload */
+        .upload-box {
+            border: 2px dashed var(--border);
+            padding: 40px;
+            text-align: center;
+            border-radius: 12px;
+            margin-top: 20px;
+        }
+
+        .btn-main {
+            background: var(--neon-green);
+            color: black;
+            padding: 12px 24px;
+            border-radius: 6px;
+            border: none;
+            font-weight: bold;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+
+<div class="nav">
+    <button class="nav-btn active" onclick="showTab('dashboard')">DASHBOARD</button>
+    <button class="nav-btn" onclick="showTab('upload')">NEUER SCAN</button>
+    <button class="nav-btn" onclick="clearData()" style="color:var(--neon-red)">RESET</button>
+</div>
+
+<div id="dashboard" class="container">
+    <table id="main-table">
+        <thead>
+            <tr>
+                <th>Ticker</th>
+                <th>Score</th>
+                <th>ATR%</th>
+                <th>RelVol</th>
+                <th>RSI</th>
+            </tr>
+        </thead>
+        <tbody id="table-body"></tbody>
+    </table>
+</div>
+
+<div id="upload" class="container" style="display:none">
+    <div class="upload-box">
+        <h2 style="color:var(--neon-green)">Daten hinzufügen</h2>
+        <p style="color:var(--text-dim)">Wähle eine oder mehrere CSV-Dateien aus.</p>
+        <input type="file" id="csvFile" accept=".csv" style="display:none" multiple>
+        <button class="btn-main" onclick="document.getElementById('csvFile').click()">DATEIEN WÄHLEN</button>
+        <div id="status"></div>
+    </div>
+</div>
+
+<script>
+    // Nutze einen eigenen Key für V2, damit V1 Daten sicher bleiben
+    const DB_KEY = 'vcp_history_v2';
+    let db = JSON.parse(localStorage.getItem(DB_KEY) || '{}');
+
+    function showTab(id) {
+        document.querySelectorAll('.container').forEach(c => c.style.display = 'none');
+        document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+        document.getElementById(id).style.display = 'block';
+        event.target.classList.add('active');
+        if(id === 'dashboard') renderTable();
+    }
+
+    document.getElementById('csvFile').addEventListener('change', function(e) {
+        const files = Array.from(e.target.files);
+        files.forEach(file => {
+            const reader = new FileReader();
+            reader.onload = function(evt) {
+                parseCSV(evt.target.result);
+                renderTable();
+            };
+            reader.readAsText(file);
+        });
+        document.getElementById('status').innerHTML = '<p style="color:var(--neon-green); margin-top:10px;">✔ Upload verarbeitet!</p>';
+    });
+
+    function parseCSV(text) {
+        const lines = text.split('\n');
+        const headers = lines[0].split(',').map(h => h.trim().toLowerCase());
+        const date = new Date().toISOString().split('T')[0];
+
+        for(let i = 1; i < lines.length; i++) {
+            const cols = lines[i].split(',');
+            if(cols.length < 2) continue;
+            let row = {};
+            headers.forEach((h, idx) => row[h] = cols[idx]?.replace(/"/g, ''));
+
+            const ticker = (row.ticker || row.symbol || '').toUpperCase();
+            if(!ticker) continue;
+
+            const entry = {
+                date: date,
+                atr: parseFloat(row.atr || row['average true range % (14) 1 tag']) || 0,
+                relvol: parseFloat(row.relvol || row['relatives volumen 1 tag']) || 0,
+                rsi: parseFloat(row.rsi || row['relative strength index (14) 1 tag']) || 0
+            };
+
+            if(!db[ticker]) db[ticker] = [];
+            db[ticker] = db[ticker].filter(e => e.date !== date);
+            db[ticker].push(entry);
+        }
+        localStorage.setItem(DB_KEY, JSON.stringify(db));
+    }
+
+    function renderTable() {
+        const tbody = document.getElementById('table-body');
+        tbody.innerHTML = '';
+        let list = [];
+        for(let t in db) {
+            let last = db[t][db[t].length - 1];
+            let score = 0;
+            if(last.atr < 2.5) score += 40; else if(last.atr < 3.5) score += 20;
+            if(last.relvol < 0.8) score += 40; else if(last.relvol < 1.1) score += 20;
+            if(last.rsi > 50 && last.rsi < 75) score += 20;
+            list.push({ticker: t, ...last, score: score});
+        }
+        list.sort((a,b) => b.score - a.score);
+
+        list.forEach(item => {
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td class="ticker">${item.ticker}</td>
+                <td class="score-val" style="color:${item.score > 70 ? 'var(--neon-green)' : 'var(--neon-yellow)'}">${item.score}</td>
+                <td>${item.atr.toFixed(2)}%</td>
+                <td style="color:${item.relvol < 0.8 ? 'var(--neon-green)' : 'white'}">${item.relvol.toFixed(2)}</td>
+                <td>${item.rsi.toFixed(0)}</td>
+            `;
+            tr.onclick = () => toggleDetail(item.ticker, tr);
+            tbody.appendChild(tr);
+        });
+    }
+
+    function toggleDetail(ticker, row) {
+        const detailId = 'detail-' + ticker;
+        const exists = document.getElementById(detailId);
+        if(exists) { exists.remove(); return; }
+
+        document.querySelectorAll('.detail-pane').forEach(p => p.remove());
+
+        const data = db[ticker].slice(-10); // Letzte 10 Scans
+        const pane = document.createElement('div');
+        pane.id = detailId;
+        pane.className = 'detail-pane';
+
+        // Chart Berechnung (SVG)
+        const w = 100, h = 100;
+        const pad = 10;
+        
+        // Feste Skalierung für ATR (0 bis 8%)
+        const atrToY = (v) => h - (pad + (v / 8) * (h - 2*pad));
+        // Skalierung RSI (0 bis 100)
+        const rsiToY = (v) => h - (pad + (v / 100) * (h - 2*pad));
+        // Skalierung RelVol (0 bis 2.0)
+        const volToY = (v) => h - (pad + (Math.min(v,2) / 2) * (h - 2*pad));
+
+        let pathAtr = "", pathRsi = "", barsVol = "";
+        
+        data.forEach((p, i) => {
+            const x = pad + (i * (w - 2*pad) / (data.length - 1 || 1));
+            const yAtr = atrToY(p.atr);
+            const yRsi = rsiToY(p.rsi);
+            const yVol = volToY(p.relvol);
+            
+            pathAtr += (i === 0 ? 'M' : 'L') + `${x},${yAtr} `;
+            pathRsi += (i === 0 ? 'M' : 'L') + `${x},${yRsi} `;
+            barsVol += `<rect x="${x-1.5}" y="${yVol}" width="3" height="${h-pad-yVol}" fill="var(--neon-blue)" opacity="0.4" />`;
+        });
+
+        pane.innerHTML = `
+            <div class="legend">
+                <div class="legend-item"><div class="dot" style="background:var(--neon-green)"></div> ATR (0-8%)</div>
+                <div class="legend-item"><div class="dot" style="background:var(--neon-purple)"></div> RSI (0-100)</div>
+                <div class="legend-item"><div class="dot" style="background:var(--neon-blue); opacity:0.6"></div> RelVol</div>
+            </div>
+            <div class="chart-box">
+                <svg viewBox="0 0 100 100" preserveAspectRatio="none" style="width:100%; height:100%; display:block">
+                    <!-- Grid -->
+                    <line x1="0" y1="10" x2="100" y2="10" stroke="var(--grid)" stroke-width="0.5" />
+                    <line x1="0" y1="50" x2="100" y2="50" stroke="var(--grid)" stroke-width="0.5" />
+                    <line x1="0" y1="90" x2="100" y2="90" stroke="var(--grid)" stroke-width="0.5" />
+                    
+                    ${barsVol}
+                    <path d="${pathAtr}" fill="none" stroke="var(--neon-green)" stroke-width="1.5" />
+                    <path d="${pathRsi}" fill="none" stroke="var(--neon-purple)" stroke-width="1" stroke-dasharray="2,1" />
+                </svg>
+            </div>
+        `;
+        row.after(pane);
+    }
+
+    function clearData() {
+        if(confirm('Datenbank V2 wirklich löschen?')) {
+            localStorage.removeItem(DB_KEY);
+            db = {};
+            renderTable();
+        }
+    }
+
+    window.onload = renderTable;
+</script>
+</body>
+</html>
